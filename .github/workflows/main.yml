@@ -47,11 +47,15 @@ jobs:
           pip install -r requirements.txt
           echo "✅ Dependencies installed."
 
-      - name: 🔑 Restore API credentials from base64
+            - name: 🔑 Restore API credentials from base64
+        env:
+          CLIENT_SECRET_B64: ${{ secrets.CLIENT_SECRET_B64 }}
+          CREDENTIALS_B64: ${{ secrets.CREDENTIALS_B64 }}
         run: |
-          echo "${{ secrets.CLIENT_SECRET_B64 }}" | base64 -d > client_secrets.json
-          echo "${{ secrets.CREDENTIALS_B64 }}" | base64 -d > credentials.json
-        shell: bash
+          set -euo pipefail
+          [ -n "$CLIENT_SECRET_B64" ] && [ -n "$CREDENTIALS_B64" ] || { echo "❌ Missing credential secrets"; exit 1; }
+          printf '%s' "$CLIENT_SECRET_B64" | base64 -d > client_secrets.json
+          printf '%s' "$CREDENTIALS_B64" | base64 -d > credentials.json
 
       - name: 🚀 Run Autonomous Production Pipeline
         id: production-run
@@ -60,19 +64,21 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
         run: python main.py
 
-      - name: 🔎 Upload Audio Artifact for Debugging
+            - name: 🔎 Upload Audio Artifact for Debugging
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: audio-debug-files
           path: output/*.wav
+          retention-days: 7
 
-      - name: 🎥 Upload Final Video for Debugging
-        if: always()
-        uses: actions/upload-artifact@v4
+     - name: 🎥 Upload Final Video for Debugging
+         if: always()
+       uses: actions/upload-artifact@v4
         with:
           name: final-videos
           path: output/*.mp4
+          retention-days: 7
 
       - name: 🎞️ Generate demo GIF from latest video
         if: steps.production-run.outcome == 'success'
