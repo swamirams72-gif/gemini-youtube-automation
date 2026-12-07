@@ -31,3 +31,5 @@ prompt.txt
 # Ignore all JSON key files
 gemini-youtube-automator-4ff94a2f3c8a.json
 test_upload.py
+client_secrets.json
+credentials.json
