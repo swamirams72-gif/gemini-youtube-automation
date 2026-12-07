@@ -2,20 +2,20 @@ name: AI for Pharma - Video Generator
 
 on:
   schedule:
-           - cron: '30 3 * * 1'   # Monday 9:00 AM IST
-           - cron: '30 12 * * 5'  # Friday 6:00 PM IST
+    - cron: '30 3 * * 1'   # Monday 9:00 AM IST
+    - cron: '30 12 * * 5'  # Friday 6:00 PM IST
   workflow_dispatch:
 
-# A run takes far longer than the gap between a manual dispatch and the daily
-# schedule, so serialise them — two runs pushing to main race each other.
+# A run takes far longer than the gap between runs,
+# so serialise them — two runs pushing to main race each other.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
 jobs:
   build-and-deploy:
-    runs-on: ubuntu-latest  
-    timeout-minutes: 90  
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
 
@@ -41,13 +41,12 @@ jobs:
           echo "✅ Found policy file at: $POLICY_FILE, applying patches..."
           sudo sed -i 's/<policy domain="resource" name="width" value=".*"\/>/<policy domain="resource" name="width" value="16384"\/>/' "$POLICY_FILE"
           sudo sed -i 's/<policy domain="resource" name="height" value=".*"\/>/<policy domain="resource" name="height" value="16384"\/>/' "$POLICY_FILE"
-
           echo "--- Installing Python packages ---"
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           echo "✅ Dependencies installed."
 
-            - name: 🔑 Restore API credentials from base64
+      - name: 🔑 Restore API credentials from base64
         env:
           CLIENT_SECRET_B64: ${{ secrets.CLIENT_SECRET_B64 }}
           CREDENTIALS_B64: ${{ secrets.CREDENTIALS_B64 }}
@@ -64,7 +63,7 @@ jobs:
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
         run: python main.py
 
-            - name: 🔎 Upload Audio Artifact for Debugging
+      - name: 🔎 Upload Audio Artifact for Debugging
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -72,9 +71,9 @@ jobs:
           path: output/*.wav
           retention-days: 7
 
-     - name: 🎥 Upload Final Video for Debugging
-         if: always()
-       uses: actions/upload-artifact@v4
+      - name: 🎥 Upload Final Video for Debugging
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: final-videos
           path: output/*.mp4
@@ -99,34 +98,25 @@ jobs:
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-
-          # The production run takes long enough that main can move on beneath us,
-          # which makes a plain push a non-fast-forward. Both files are generated
-          # artifacts, so replay this run's copies onto whatever main is now.
           STAGING=$(mktemp -d)
           cp content_plan.json "$STAGING/"
           if [ -f images/demo.gif ]; then cp images/demo.gif "$STAGING/"; fi
-
           for attempt in 1 2 3; do
             git fetch origin main
             git reset --hard origin/main
-
             cp "$STAGING/content_plan.json" content_plan.json
             if [ -f "$STAGING/demo.gif" ]; then cp "$STAGING/demo.gif" images/demo.gif; fi
-
             git add content_plan.json images/demo.gif
             if git diff --cached --quiet; then
               echo "✅ Nothing to commit — main is already up to date."
               exit 0
             fi
-
-            git commit -m "feat: Update content plan and demo GIF after daily video production"
+            git commit -m "feat: Update content plan and demo GIF after video production"
             if git push; then
               echo "✅ Pushed on attempt $attempt."
               exit 0
             fi
             echo "⚠️ Push rejected on attempt $attempt — main moved again, retrying..."
           done
-
           echo "❌ Could not push after 3 attempts."
           exit 1
