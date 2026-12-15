@@ -16,6 +16,19 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from pathlib import Path
 from pydub import AudioSegment
 
+def safe_generate(client, model, prompt, retries=4):
+    for i in range(retries):
+        try:
+            return client.models.generate_content(model=model, contents=prompt)
+        except Exception as e:
+            if '503' in str(e) or 'UNAVAILABLE' in str(e) or '429' in str(e):
+                wait = (2 ** i) * 15
+                print(f"⚠️ Model busy. Waiting {wait}s... (attempt {i+1}/{retries})")
+                time.sleep(wait)
+            else:
+                raise
+    raise RuntimeError("Model overloaded after all retries. Try again later.")
+
 # --- Configuration ---
 ASSETS_PATH = Path("assets")
 FONT_FILE = ASSETS_PATH / "fonts/arial.ttf"
