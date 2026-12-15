@@ -2,12 +2,10 @@ name: AI for Pharma - Video Generator
 
 on:
   schedule:
-    - cron: '30 3 * * 1'   # Monday 9:00 AM IST
-    - cron: '30 12 * * 5'  # Friday 6:00 PM IST
+    - cron: '30 3 * * 1'
+    - cron: '30 12 * * 5'
   workflow_dispatch:
 
-# A run takes far longer than the gap between runs,
-# so serialise them — two runs pushing to main race each other.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
@@ -20,53 +18,60 @@ jobs:
       contents: write
 
     steps:
-      - name: ⬇️ Checkout repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: 🐍 Set up Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: 📦 Install dependencies and patch ImageMagick
+      - name: Install dependencies and patch ImageMagick
         run: |
           sudo apt-get update
           sudo apt-get install -y imagemagick ffmpeg
           POLICY_FILE=$(find /etc -name "policy.xml" 2>/dev/null | grep -i "ImageMagick" | head -n 1)
           if [ -z "$POLICY_FILE" ]; then
-            echo "❌ CRITICAL: Could not find ImageMagick's policy.xml file!"
+            echo "Could not find ImageMagick policy.xml"
             exit 1
           fi
-          echo "✅ Found policy file at: $POLICY_FILE, applying patches..."
           sudo sed -i 's/<policy domain="resource" name="width" value=".*"\/>/<policy domain="resource" name="width" value="16384"\/>/' "$POLICY_FILE"
           sudo sed -i 's/<policy domain="resource" name="height" value=".*"\/>/<policy domain="resource" name="height" value="16384"\/>/' "$POLICY_FILE"
-          echo "--- Installing Python packages ---"
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          echo "✅ Dependencies installed."
 
-            - name: 🔑 Restore API credentials
+      - name: Restore client secrets
         env:
           CLIENT_SECRET_B64: ${{ secrets.CLIENT_SECRET_B64 }}
+        run: |
+          set -euo pipefail
+          [ -n "$CLIENT_SECRET_B64" ] || { echo "Missing CLIENT_SECRET_B64"; exit 1; }
+          printf '%s' "$CLIENT_SECRET_B64" | base64 -d > client_secrets.json
+
+      - name: Build credentials from refresh token
+        env:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
           set -euo pipefail
-          [ -n "$CLIENT_SECRET_B64" ] && [ -n "$YT_REFRESH_TOKEN" ] || { echo "❌ Missing credentials"; exit 1; }
-          printf '%s' "$CLIENT_SECRET_B64" | base64 -d > client_secrets.json
-          CLIENT_ID=$(python3 -c "import json; d=json.load(open('client_secrets.json')); print(d.get('installed',d.get('web',{})).get('client_id',''))")
-          CLIENT_SECRET=$(python3 -c "import json; d=json.load(open('client_secrets.json')); print(d.get('installed',d.get('web',{})).get('client_secret',''))")
-          printf '{"token":"","refresh_token":"%s","token_uri":"https://oauth2.googleapis.com/token","client_id":"%s","client_secret":"%s","scopes":["https://www.googleapis.com/auth/youtube.upload"]}' "$YT_REFRESH_TOKEN" "$CLIENT_ID" "$CLIENT_SECRET" > credentials.json
-          echo "✅ credentials.json created with client_id: ${CLIENT_ID:0:20}..."
+          [ -n "$YT_REFRESH_TOKEN" ] || { echo "Missing YT_REFRESH_TOKEN"; exit 1; }
+          CID=$(python3 -c "import json; d=json.load(open('client_secrets.json')); v=d.get('installed',d.get('web',{})); print(v['client_id'])")
+          CS=$(python3 -c "import json; d=json.load(open('client_secrets.json')); v=d.get('installed',d.get('web',{})); print(v['client_secret'])")
+          python3 -c "
+          import json
+          c = {'token':'','refresh_token':'$YT_REFRESH_TOKEN','token_uri':'https://oauth2.googleapis.com/token','client_id':'$CID','client_secret':'$CS','scopes':['https://www.googleapis.com/auth/youtube.upload']}
+          json.dump(c, open('credentials.json','w'))
+          print('credentials.json created')
+          "
 
-      - name: 🚀 Run Autonomous Production Pipeline
+      - name: Run video pipeline
         id: production-run
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
         run: python main.py
 
-      - name: 🔎 Upload Audio Artifact for Debugging
+      - name: Upload audio artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -74,7 +79,7 @@ jobs:
           path: output/*.wav
           retention-days: 7
 
-      - name: 🎥 Upload Final Video for Debugging
+      - name: Upload video artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -82,21 +87,17 @@ jobs:
           path: output/*.mp4
           retention-days: 7
 
-      - name: 🎞️ Generate demo GIF from latest video
+      - name: Generate demo GIF
         if: steps.production-run.outcome == 'success'
         run: |
           VIDEO=$(ls output/long_video_*.mp4 2>/dev/null | head -n 1)
           if [ -n "$VIDEO" ]; then
-            echo "✅ Found video: $VIDEO — converting to GIF..."
             ffmpeg -y -ss 0 -t 12 -i "$VIDEO" \
               -filter_complex "[0:v] fps=8,scale=320:-1:flags=lanczos,split [a][b];[a] palettegen [p];[b][p] paletteuse" \
               images/demo.gif
-            echo "✅ Demo GIF created at images/demo.gif"
-          else
-            echo "⚠️ No long video found in output/, skipping GIF creation."
           fi
 
-      - name: 💾 Commit and push content plan and demo GIF
+      - name: Commit and push content plan and demo GIF
         if: steps.production-run.outcome == 'success'
         run: |
           git config --global user.name 'github-actions[bot]'
@@ -111,15 +112,15 @@ jobs:
             if [ -f "$STAGING/demo.gif" ]; then cp "$STAGING/demo.gif" images/demo.gif; fi
             git add content_plan.json images/demo.gif
             if git diff --cached --quiet; then
-              echo "✅ Nothing to commit — main is already up to date."
+              echo "Nothing to commit."
               exit 0
             fi
-            git commit -m "feat: Update content plan and demo GIF after video production"
+            git commit -m "feat: Update content plan and demo GIF"
             if git push; then
-              echo "✅ Pushed on attempt $attempt."
+              echo "Pushed on attempt $attempt."
               exit 0
             fi
-            echo "⚠️ Push rejected on attempt $attempt — main moved again, retrying..."
+            echo "Push rejected on attempt $attempt, retrying..."
           done
-          echo "❌ Could not push after 3 attempts."
+          echo "Could not push after 3 attempts."
           exit 1
