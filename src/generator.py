@@ -166,7 +166,7 @@ def generate_lesson_content(lesson_title):
 
         Return only valid JSON.
         """
-         response = safe_generate(client, 'gemini-3.5-flash-lite', prompt)
+        response = safe_generate(client, 'gemini-3.5-flash-lite', prompt)
         json_string = response.text.strip().replace("```json", "").replace("```", "")
         content = json.loads(json_string)
         print("✅ Lesson content generated successfully.")
