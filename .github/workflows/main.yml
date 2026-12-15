@@ -41,28 +41,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Restore client secrets
+      - name: Build credential files from secrets
         env:
-          CLIENT_SECRET_B64: ${{ secrets.CLIENT_SECRET_B64 }}
-        run: |
-          set -euo pipefail
-          [ -n "$CLIENT_SECRET_B64" ] || { echo "Missing CLIENT_SECRET_B64"; exit 1; }
-          printf '%s' "$CLIENT_SECRET_B64" | base64 -d > client_secrets.json
-
-      - name: Build credentials from refresh token
-        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
           set -euo pipefail
-          [ -n "$YT_REFRESH_TOKEN" ] || { echo "Missing YT_REFRESH_TOKEN"; exit 1; }
-          CID=$(python3 -c "import json; d=json.load(open('client_secrets.json')); v=d.get('installed',d.get('web',{})); print(v['client_id'])")
-          CS=$(python3 -c "import json; d=json.load(open('client_secrets.json')); v=d.get('installed',d.get('web',{})); print(v['client_secret'])")
-          python3 -c "
-          import json
-          c = {'token':'','refresh_token':'$YT_REFRESH_TOKEN','token_uri':'https://oauth2.googleapis.com/token','client_id':'$CID','client_secret':'$CS','scopes':['https://www.googleapis.com/auth/youtube.upload']}
-          json.dump(c, open('credentials.json','w'))
-          print('credentials.json created')
-          "
+          echo "Building client_secrets.json..."
+          printf '{"installed":{"client_id":"%s","client_secret":"%s","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","redirect_uris":["http://localhost"]}}' "$YT_CLIENT_ID" "$YT_CLIENT_SECRET" > client_secrets.json
+          echo "Building credentials.json..."
+          printf '{"token":"","refresh_token":"%s","token_uri":"https://oauth2.googleapis.com/token","client_id":"%s","client_secret":"%s","scopes":["https://www.googleapis.com/auth/youtube.upload"]}' "$YT_REFRESH_TOKEN" "$YT_CLIENT_ID" "$YT_CLIENT_SECRET" > credentials.json
+          echo "Done. Client ID starts with: ${YT_CLIENT_ID:0:15}..."
 
       - name: Run video pipeline
         id: production-run
