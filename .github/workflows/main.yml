@@ -46,15 +46,18 @@ jobs:
           pip install -r requirements.txt
           echo "✅ Dependencies installed."
 
-      - name: 🔑 Restore API credentials from base64
+            - name: 🔑 Restore API credentials
         env:
           CLIENT_SECRET_B64: ${{ secrets.CLIENT_SECRET_B64 }}
-          CREDENTIALS_B64: ${{ secrets.CREDENTIALS_B64 }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: |
           set -euo pipefail
-          [ -n "$CLIENT_SECRET_B64" ] && [ -n "$CREDENTIALS_B64" ] || { echo "❌ Missing credential secrets"; exit 1; }
+          [ -n "$CLIENT_SECRET_B64" ] && [ -n "$YT_REFRESH_TOKEN" ] || { echo "❌ Missing credentials"; exit 1; }
           printf '%s' "$CLIENT_SECRET_B64" | base64 -d > client_secrets.json
-          printf '%s' "$CREDENTIALS_B64" | base64 -d > credentials.json
+          CLIENT_ID=$(python3 -c "import json; d=json.load(open('client_secrets.json')); print(d.get('installed',d.get('web',{})).get('client_id',''))")
+          CLIENT_SECRET=$(python3 -c "import json; d=json.load(open('client_secrets.json')); print(d.get('installed',d.get('web',{})).get('client_secret',''))")
+          printf '{"token":"","refresh_token":"%s","token_uri":"https://oauth2.googleapis.com/token","client_id":"%s","client_secret":"%s","scopes":["https://www.googleapis.com/auth/youtube.upload"]}' "$YT_REFRESH_TOKEN" "$CLIENT_ID" "$CLIENT_SECRET" > credentials.json
+          echo "✅ credentials.json created with client_id: ${CLIENT_ID:0:20}..."
 
       - name: 🚀 Run Autonomous Production Pipeline
         id: production-run
